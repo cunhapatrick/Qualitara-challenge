@@ -75,3 +75,10 @@ OpenAPI/Swagger docs; and finally Task 2 (access control on the shared path).
   0003 `(user_id, …)` index in the shipped query. It also surfaced that the standalone type/status
   btrees aren't chosen under a LIMIT, and the latent worst case of the streaming OR-EXISTS form — both
   written up honestly in the PR rather than papered over.
+- **Index pruning verified by re-running EXPLAIN, not by assertion.** A code review flagged the
+  `type`/`status` btrees (0002) as dead weight. Rather than just deleting them, I confirmed against
+  the ~200k-row harness that the planner never selected them under a `LIMIT`, dropped both,
+  considered and rejected a `(type, status, created_at)` composite as over-indexing for a
+  sub-millisecond query, then re-ran the harness to confirm the filtered query's plan was unchanged
+  after removal. Removing dead indexes and *re-measuring* that the removal was free is the
+  verification, not the deletion itself.

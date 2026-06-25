@@ -8,8 +8,8 @@ import { ErrorDetail, ValidationError } from './errors';
 // Parsers collect ALL problems and throw a single ValidationError, so a bad
 // request reports every offending field at once.
 
-export const DEFAULT_LIMIT = 50; // must stay >= the seeded row count so an
-export const MAX_LIMIT = 100; //    unparameterised GET /resources returns all.
+const DEFAULT_LIMIT = 50; // must stay >= the seeded row count so an
+const MAX_LIMIT = 100; //    unparameterised GET /resources returns all.
 
 export interface ListResourcesQuery {
   type?: string;

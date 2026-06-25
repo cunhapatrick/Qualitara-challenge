@@ -30,7 +30,8 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
 - **Hand-rolled validation** (`src/validation.ts`, no new deps). `GET /users/:userId/resources`
   now validates the path param (previously `Number('abc') → NaN` reached SQL).
 - **`migrations/0002_phase1_indexes.sql`:** composite `(created_at DESC, id DESC)` for the
-  sort/paging, plus btree indexes on `type` and `status`. Applied automatically by `db:reset`.
+  sort/paging path. (Earlier single-column `type`/`status` btrees were removed — see Performance —
+  because the EXPLAIN load test showed the planner never selects them under a `LIMIT`.)
 
 ### Task 2 — access control
 
@@ -108,12 +109,20 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
     correcting the harness's own initial hypothesis that it would only matter under a UNION rewrite.
   - **`/users/:id` slice** → `idx_resources_owner_id` narrows first, the per-row share check is an
     index-only scan (~0.05 ms).
-  - **Honest caveats:** (1) the standalone `type`/`status` btrees (0002) were *not* chosen for the
-    LIMIT'd list — the sort index + filter wins; they'd matter for rare values, non-LIMIT scans, or
-    counts. (2) The streaming OR-EXISTS form has a latent worst case: a user with very few/no
-    visible rows near the recent end makes the sort-index scan walk far. A measured **UNION rewrite**
-    (in the harness, ~1.2 ms) bounds that; I kept the OR-EXISTS form for simplicity (one query, fits
-    the conditions-array seam) since the typical case is fast — flagged as a follow-up.
+  - **Index pruning, measured.** The EXPLAIN load test (~200k rows) showed the standalone
+    `type`/`status` btrees are never chosen: every filtered query carries `ORDER BY created_at
+    DESC … LIMIT`, so the planner scans `idx_resources_created_at_id` in order and applies
+    `type`/`status` as an inline `Filter`, terminating early at the LIMIT (~0.18 ms; `Rows Removed
+    by Filter` ≈ 192). Both columns are also low-cardinality (3 distinct values), which btree
+    rarely indexes usefully. I dropped both. **I deliberately did not replace them with a
+    `(type, status, created_at DESC, id DESC)` composite:** at ~0.18 ms via the sort index alone, a
+    composite would be over-indexing for the current access pattern (it only pays off at higher
+    selectivity + volume). After dropping, I re-ran the harness and confirmed Query A's plan is
+    unchanged — the removal cost nothing.
+  - **Caveat (OR-EXISTS worst case):** the streaming scope form has a latent worst case — a user
+    with very few/no visible rows near the recent end makes the sort-index scan walk far. A measured
+    **UNION rewrite** (in the harness, ~1.2 ms) bounds that; I kept the OR-EXISTS form for simplicity
+    (one query, fits the conditions-array seam) since the typical case is fast — flagged as a follow-up.
 - **Regression:** the `findResources` changes keep its three callers green (regression + access
   tests pin them).
 - **How a reviewer can rerun:**
