@@ -41,12 +41,13 @@ npm run dev        # http://localhost:3000
   - Unknown `type`/`status` values are valid filters that simply match nothing
     (`200 []`); the columns are free-text, so the API deliberately does not
     whitelist them.
-- `GET /resources/recent` — 10 most recently created.
-- `GET /users/:userId/resources` — resources owned by a user (`:userId` must be a
-  positive integer).
+- `GET /resources/recent` — 10 most recently created (visible to the caller).
+- `GET /users/:userId/resources` — that user's resources, **scoped to what the
+  caller may see** (`:userId` must be a positive integer).
 
 All three call a single shared data-access function (`src/data/resources.ts`);
-every value reaches SQL through a bound parameter.
+every value reaches SQL through a bound parameter, and **access control is applied
+in that shared path** (see [Auth & access control](#auth--access-control)).
 
 ```bash
 curl 'http://localhost:3000/resources?type=doc&status=draft'
@@ -72,13 +73,27 @@ With the server running (`npm run dev`):
 - **OpenAPI spec:** <http://localhost:3000/openapi.json> — import this URL into Postman,
   Insomnia, Thunder Client, or the VS Code REST Client to drive the API from your own tool.
 
-## Auth
+## Auth & access control
 
-There is no real auth. A stub middleware reads an `x-user-id` header and
-attaches `req.userId`; the data layer currently ignores it.
+Authentication is a stub: a middleware reads the `x-user-id` header as the calling
+user. Its **role** is then looked up (the stub only carries the id) and the request
+runs as that actor. Access control lives in the shared `findResources()` path:
+
+- **Members** see only resources they **own or that are shared with them** (via
+  `resource_shares`).
+- **Admins** (e.g. user `1`) bypass scoping and see **everything**.
+- A request with no resolvable user (missing / non-numeric / unknown `x-user-id`)
+  gets a JSON **`401`** — checked before input validation.
+- `GET /users/:userId/resources` treats `:userId` as a **filter, not a grant**: you
+  only ever see the slice of that owner's resources you're allowed to (closing the
+  IDOR). The docs endpoints (`/docs`, `/openapi.json`) are public.
+
+Seed users: `1` = admin, `2/3/4` = members.
 
 ```bash
-curl -H 'x-user-id: 2' http://localhost:3000/resources
+curl -H 'x-user-id: 1' http://localhost:3000/resources   # admin: all 30
+curl -H 'x-user-id: 2' http://localhost:3000/resources   # Bob: owned + shared
+curl http://localhost:3000/resources                      # 401 (no actor)
 ```
 
 ## Scripts

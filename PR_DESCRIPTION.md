@@ -2,19 +2,25 @@
 
 ## Summary
 
-Bring `GET /resources` to production quality — **filtering**, **pagination**, and **input
-validation** with clear JSON errors — without breaking the shared `findResources()` path that
-two other endpoints also use. (Task 2, access control on the shared path, is the follow-up on
-this branch.)
+Two pieces brought to production quality on the shared `findResources()` path, without
+regressing its three callers:
+
+- **Task 1 — `GET /resources`:** filtering by `type`/`status`, offset pagination, and input
+  validation with clear JSON errors.
+- **Task 2 — access control:** the shared path now scopes results to **owner-or-shared** for
+  members, with an **admin bypass**, and the `/users/:userId` **IDOR is closed**.
+
+Plus interactive **Swagger docs** for manual testing and a coverage setup.
 
 ## Changes
+
+### Task 1 — list endpoint
 
 - **`findResources()` (shared path):** added `type`/`status` filters and `offset`; replaced the
   fragile `WHERE`/`AND` string concatenation with a **conditions array**; **removed the
   string-interpolated `orderBy`** (an injection vector) in favour of a fixed, deterministic
-  `ORDER BY created_at DESC, id DESC` (`id` is the unique tiebreaker). The signature stays a
-  single additive options object so Phase 2 can add an `actor { id, role }` with no rewrite —
-  the conditions array is the seam its owner-or-shared predicate plugs into.
+  `ORDER BY created_at DESC, id DESC` (`id` is the unique tiebreaker). The conditions array is
+  the seam Task 2's access predicate plugs into.
 - **`GET /resources`:** validates query params, fetches `limit + 1` rows to detect a next page
   **without a `COUNT(*)`**, returns a **bare JSON array** plus a `Link: <…>; rel="next"` header
   when more rows exist.
@@ -25,18 +31,52 @@ this branch.)
   now validates the path param (previously `Number('abc') → NaN` reached SQL).
 - **`migrations/0002_phase1_indexes.sql`:** composite `(created_at DESC, id DESC)` for the
   sort/paging, plus btree indexes on `type` and `status`. Applied automatically by `db:reset`.
-- **API docs:** interactive Swagger UI at `/docs` and the raw OpenAPI 3.0 spec at
-  `/openapi.json` (`src/openapi.ts`) — importable into Postman/Insomnia/Thunder/VS Code REST
-  Client for manual testing.
+
+### Task 2 — access control
+
+- **`findResources(actor, opts)`:** `actor { id, role }` is now a **required first argument** —
+  the shared path is secure by default, no caller can skip scoping. Non-admins get
+  `owner_id = $actor OR EXISTS (… resource_shares …)`; **admins bypass** the scope. Adding this
+  was a one-block change to the conditions array (the Task 1 seam paid off).
+- **Actor resolution** (`src/middleware/auth.ts` + `src/data/users.ts`): the stub still reads
+  `x-user-id`; a new `attachActor` middleware looks up the **role** (the stub only has the id)
+  and attaches `req.actor`. `requireActor` returns it or throws **`401`** (auth checked before
+  validation). Missing / non-numeric / unknown id → `401`.
+- **IDOR fix** on `GET /users/:userId/resources`: `:userId` is now a **filter, not a grant** —
+  callers see only the slice of that owner's resources they're allowed to (admins: all).
+- **`migrations/0003_access_control_indexes.sql`:** `resource_shares(user_id, resource_id)` to
+  serve the actor-centric share lookup (the PK already covers the per-resource `EXISTS`).
+
+### Docs & tooling
+
+- **API docs:** Swagger UI at `/docs` (public) and the raw OpenAPI 3.0 spec at `/openapi.json`
+  (`src/openapi.ts`) — importable into Postman/Insomnia/Thunder/VS Code REST Client. The spec
+  documents the `x-user-id` header, scoping, `400`/`401` responses, and pagination.
+- **Coverage:** `npm run test:coverage` (v8), reported on `src/**`.
 
 ## Testing
 
-- **Automated tests: 35 passing**, with **~99% statement / 100% function coverage**
-  (`npm run test:coverage`; `src/data/resources.ts`, `validation.ts`, `errorHandler.ts` all at
+- **Automated tests: 50 passing**, with **~99.5% statement / 100% function coverage**
+  (`npm run test:coverage`; `resources.ts`, `users.ts`, `validation.ts`, `errorHandler.ts` all at
   100%). Files: `test/resources.list.test.ts` (filtering/pagination/validation/independence/
-  regression), `test/errorHandler.test.ts` (unit test of the 500 fallback + `headersSent`),
-  `test/openapi.test.ts` (docs smoke), and the existing `test/resources.test.ts` (**unchanged**).
-  Coverage of `GET /resources`:
+  regression, run as admin), `test/resources.access.test.ts` (**access control**),
+  `test/errorHandler.test.ts` (unit test of the 500 fallback + `headersSent`),
+  `test/openapi.test.ts` (docs smoke), and the seed `test/resources.test.ts` (now sends an admin
+  header — see below).
+- **Access control (Task 2) — golden numbers from the seed** (owners own 8/8/7/7; shares
+  r1→u2, r2→u3, r5→u4, r10→u2, r14→u3):
+  - **Member scoping:** Bob (u2) sees **9** (8 owned + r1 shared), Carol (u3) **9**, Dave (u4)
+    **8**; a shared row is visible to its recipient and invisible to others.
+  - **Admin bypass:** Alice (u1) sees all **30**.
+  - **IDOR fix:** Bob → `/users/1/resources` returns only **r1** (the row Alice shares with him),
+    Carol → `/users/1` returns **[]**, admin → `/users/2` returns all 8 of Bob's.
+  - **Auth:** missing / unknown (`999`) / non-numeric (`abc`) `x-user-id` → **401**; and auth is
+    asserted to fire **before** validation (`?limit=0` with no header → 401, with admin → 400).
+- **The shipped `resources.test.ts` tripwire:** it asserted an anonymous `GET /resources` returns
+  30. Task 2 changes that contract (anonymous → 401), so the test now sends an **admin** header
+  and still asserts 30 (admin sees all) — the tripwire kept doing its job by forcing a conscious
+  update.
+- Coverage of `GET /resources` (Task 1):
   - **Filtering:** by `type`, by `status`, combined (`AND`), empty result, unknown value → `[]`.
   - **Pagination:** exact id sequences for first/middle/last page, `Link` header present on
     non-final pages and **absent on the last page**, a full-coverage sweep (3 pages → 30 unique
@@ -55,18 +95,22 @@ this branch.)
 - **Edge cases exercised:** bad/missing params, empty results, repeated params
   (`?type=a&type=b` → array → `400`), past-the-end offset, ordering stability via the `id`
   tiebreaker.
-- **Performance / regression:** the `findResources` change is purely additive; the other two
-  callers are pinned by regression tests. Indexes back the new filter/sort paths — at seed scale
-  (30 rows) Postgres seq-scans regardless, so an `EXPLAIN` there isn't meaningful; the indexes
-  matter as the table grows, and the composite is reused by Task 2's ordered list.
+- **Performance / regression:** the `findResources` changes keep its three callers green
+  (regression + access tests pin them). Indexes back the filter/sort paths (0002) and the share
+  lookup (0003) — at seed scale (30 rows) Postgres seq-scans regardless, so an `EXPLAIN` there
+  isn't meaningful; the indexes matter as the tables grow. The scope predicate uses a correlated
+  `EXISTS` (served by the `resource_shares` PK per-resource) plus the 0003 reverse index for the
+  actor-centric direction.
 - **How a reviewer can rerun:**
   ```bash
-  npm run db:up && npm run db:reset   # applies 0001 + 0002, seeds 30 rows
-  npm test                            # 28 passing
+  npm run db:up && npm run db:reset   # applies 0001–0003, seeds 30 rows + 5 shares
+  npm test                            # 50 passing
   npm run dev                         # then, e.g.:
-  curl -i 'localhost:3000/resources?limit=10'   # → 10 rows + Link: …rel="next"
-  curl    'localhost:3000/resources?limit=0'    # → 400 JSON { error: { message, details } }
-  curl    'localhost:3000/resources?type=ghost' # → 200 []
+  curl -H 'x-user-id: 1' 'localhost:3000/resources'           # admin → 30
+  curl -H 'x-user-id: 2' 'localhost:3000/resources'           # Bob → 9 (owned + shared)
+  curl                  'localhost:3000/resources'            # → 401 (no actor)
+  curl -H 'x-user-id: 2' 'localhost:3000/users/1/resources'   # IDOR closed → only the shared row
+  curl -i -H 'x-user-id: 1' 'localhost:3000/resources?limit=10' # 10 rows + Link: …rel="next"
   ```
 
 ## Trade-offs
@@ -78,13 +122,25 @@ this branch.)
   envelope, to keep the existing `GET /resources` contract and its length-30 test intact.
 - **No filter-value whitelist:** `type`/`status` are free-text in the schema (no CHECK), so
   unknown values return `200 []` rather than `400` — validate *shape*, not invented domain.
-- **No new deps (no `zod`):** hand-rolled parsers are sufficient and keep the surface small.
-- **Deliberately NOT done (out of Task 1 scope):** access control / `req.userId` scoping, the
-  admin role lookup, the `/users/:id` IDOR fix, and an `X-Total-Count` header.
+- **No new deps for validation (no `zod`):** hand-rolled parsers are sufficient and keep the
+  surface small. (`swagger-ui-express` was added only for the docs.)
+- **`actor` is a required argument**, not an optional field: secure-by-default — the type system
+  prevents calling the shared path without declaring who's asking. The one "unrestricted" path is
+  an admin actor.
+- **Admins see everything; no-actor → `401`** (chosen with the team). Auth is checked before
+  validation so unauthenticated callers get a uniform `401` and no validation detail leaks.
+- **IDOR fix returns the intersection, not `403`:** `/users/:userId` reveals neither whether the
+  user exists nor whether rows were hidden — you simply see your visible slice (often `[]`).
+- **Role looked up per request** (one indexed PK read) rather than carried in the stub token —
+  keeps the stub honest and the role authoritative from the DB.
+- **Deliberately NOT done:** real authentication (still a header stub), pagination on the
+  `/users/:id` and `/recent` callers, and an `X-Total-Count` header.
 
 ## Open questions
 
 - Prefer a `{ data, nextCursor }` envelope over the bare array + `Link` header? (Would require
   updating the shipped test.)
 - Should an unknown `type`/`status` be a `400` instead of `200 []`?
+- Should `/users/:userId` for a non-existent or fully-hidden owner be `404`/`403` instead of
+  `200 []`? (Current choice avoids leaking existence.)
 - Want `X-Total-Count` on `GET /resources`? (Adds a second `COUNT(*)` query.)

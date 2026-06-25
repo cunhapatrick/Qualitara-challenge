@@ -2,9 +2,9 @@
 
 ## Tools used
 
-I used claude chat to review the project in general and claude code to develop — first in a
-plan-mode pass to design Task 1, then to implement, run, and verify it, and finally to analyse
-test coverage and add OpenAPI/Swagger docs.
+I used claude chat to review the project in general and claude code to develop — a plan-mode
+pass to design Task 1, then implement/run/verify it; a follow-up to analyse coverage and add
+OpenAPI/Swagger docs; and finally Task 2 (access control on the shared path).
 
 ## Representative prompts
 
@@ -18,6 +18,9 @@ test coverage and add OpenAPI/Swagger docs.
   migration**.
 - A follow-up: "Before moving forward I want to analyse the test coverage, and add Swagger
   documentation so I can manually test using a REST client tool."
+- Task 2: "Add user-scoped visibility to the shared findResources path — owner-or-shared, with
+  sensible admin behaviour and the /users/:userId IDOR fixed." I was asked to pick the no-actor
+  behaviour (**chose 401**) and the admin scope (**chose sees-everything / bypass**).
 
 ## Where I accepted / rejected / corrected AI output
 
@@ -33,6 +36,11 @@ test coverage and add OpenAPI/Swagger docs.
 - **Used coverage to drive real tests, not padding:** the first coverage run flagged three
   genuinely untested behaviours (repeated query param → 400, the generic 500 fallback, the
   populated `x-user-id` branch); I added tests for those rather than chasing the percentage.
+- **Task 2 — made `actor` a required argument** (not an optional opts field): I wanted the shared
+  path secure-by-default, so the type system stops any caller omitting the scope. The Task 1
+  conditions-array seam meant this was a one-block change, not a rewrite.
+- **Task 2 — IDOR fix returns the intersection, not a 403:** `/users/:userId` shows only the
+  caller's visible slice, avoiding leaking whether the owner exists or rows were hidden.
 
 ## How I verified AI-generated code
 
@@ -41,13 +49,19 @@ test coverage and add OpenAPI/Swagger docs.
   deterministic seed, and — because the seed correlates `type`↔`status` 100% — proved the two
   filters are **independent** by inserting one decorrelating row in the test and asserting
   `?type=doc&status=published` returns exactly that row (impossible under the pure seed).
-- **Tests:** ran the full suite against a real Postgres — **35 passing** (incl. the shipped
-  length-30 tripwire, **unmodified**). Pagination tests assert exact id sequences and the
-  presence/absence of the `Link` header, and a sweep confirms full coverage with no overlap.
-  Regression tests pin the other two callers of the shared path.
-- **Coverage:** `npm run test:coverage` (v8) reports ~99% statements / 100% functions, with the
-  data layer, validation, and error handler at 100%. I read the report to find untested branches
-  and closed the meaningful ones (see above) rather than treating the number as the goal.
+- **Tests:** ran the full suite against a real Postgres — **50 passing**. Pagination tests assert
+  exact id sequences and the presence/absence of the `Link` header; a sweep confirms full
+  coverage with no overlap; regression tests pin all three callers of the shared path.
+- **Access-control verification:** I worked the scoped counts out by hand from the seed (members
+  see owned ∪ shared: u2→9, u3→9, u4→8; admin→30) and asserted those exact numbers, plus the
+  IDOR fix (Bob→`/users/1` returns only the shared row; Carol→`/users/1` returns `[]`) and that
+  auth fires before validation (no header + bad param → 401, not 400).
+- **The length-30 tripwire fired as intended:** Task 2 changes the anonymous contract, so the
+  shipped test went red; I consciously updated it to send an admin header (admin still sees 30)
+  rather than weaken it.
+- **Coverage:** `npm run test:coverage` (v8) reports ~99.5% statements / 100% functions, with the
+  data layer (incl. the new scoping + role lookup), validation, and error handler at 100%. I read
+  the report to find untested branches and closed the meaningful ones rather than chase the number.
 - **Manual:** `curl` against `npm run dev` confirmed the `Link: …; rel="next"` header, the JSON
-  `400` envelope with `details`, unknown-value → `200 []`, and that `/openapi.json` (3.0.3, all
-  three paths) and the `/docs` Swagger UI both serve correctly.
+  `400`/`401` envelopes, unknown filter → `200 []`, the scoped counts (admin 30 / Bob 9 / Dave 8),
+  the IDOR fix, that an unknown `x-user-id` → 401, and that `/openapi.json` + `/docs` stay public.
