@@ -65,3 +65,11 @@ OpenAPI/Swagger docs; and finally Task 2 (access control on the shared path).
 - **Manual:** `curl` against `npm run dev` confirmed the `Link: …; rel="next"` header, the JSON
   `400`/`401` envelopes, unknown filter → `200 []`, the scoped counts (admin 30 / Bob 9 / Dave 8),
   the IDOR fix, that an unknown `x-user-id` → 401, and that `/openapi.json` + `/docs` stay public.
+- **EXPLAIN load test (the strongest check on the AI's SQL):** I wrote `scripts/explain-analysis.sql`
+  to build ~200k resources / ~50k shares in a rolled-back transaction and `EXPLAIN (ANALYZE, BUFFERS)`
+  the real query shapes (`explain-output.txt`). It confirmed no full table scans and sub-2 ms plans —
+  and **corrected an assumption**: I expected the OR-EXISTS scope to need a correlated PK lookup and
+  the 0003 index to matter only under a UNION rewrite, but the planner hashes the EXISTS and uses the
+  0003 `(user_id, …)` index in the shipped query. It also surfaced that the standalone type/status
+  btrees aren't chosen under a LIMIT, and the latent worst case of the streaming OR-EXISTS form — both
+  written up honestly in the PR rather than papered over.

@@ -95,12 +95,26 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
 - **Edge cases exercised:** bad/missing params, empty results, repeated params
   (`?type=a&type=b` → array → `400`), past-the-end offset, ordering stability via the `id`
   tiebreaker.
-- **Performance / regression:** the `findResources` changes keep its three callers green
-  (regression + access tests pin them). Indexes back the filter/sort paths (0002) and the share
-  lookup (0003) — at seed scale (30 rows) Postgres seq-scans regardless, so an `EXPLAIN` there
-  isn't meaningful; the indexes matter as the tables grow. The scope predicate uses a correlated
-  `EXISTS` (served by the `resource_shares` PK per-resource) plus the 0003 reverse index for the
-  actor-centric direction.
+- **Performance (EXPLAIN load test):** seed scale (30 rows) seq-scans regardless, so I added a
+  harness (`scripts/explain-analysis.sql`, output in `explain-output.txt`) that builds **~200k
+  resources / ~50k shares in a rolled-back transaction**, `ANALYZE`s, and runs
+  `EXPLAIN (ANALYZE, BUFFERS)` on the shapes the app issues. Findings:
+  - **No full table scans on any app query; all sub-2 ms.**
+  - **Task 1 filtered list** → `idx_resources_created_at_id` + filter, early LIMIT termination (~0.2 ms).
+  - **Member-scoped list (the shipped `owner_id = $1 OR EXISTS(...)`)** → the planner **hashes the
+    EXISTS into a single `idx_resource_shares_user_id` lookup** and streams `resources` newest-first
+    via the sort index, stopping at the LIMIT (~1.9 ms). So **0003 is used by the shipped query** —
+    correcting the harness's own initial hypothesis that it would only matter under a UNION rewrite.
+  - **`/users/:id` slice** → `idx_resources_owner_id` narrows first, the per-row share check is an
+    index-only scan (~0.05 ms).
+  - **Honest caveats:** (1) the standalone `type`/`status` btrees (0002) were *not* chosen for the
+    LIMIT'd list — the sort index + filter wins; they'd matter for rare values, non-LIMIT scans, or
+    counts. (2) The streaming OR-EXISTS form has a latent worst case: a user with very few/no
+    visible rows near the recent end makes the sort-index scan walk far. A measured **UNION rewrite**
+    (in the harness, ~1.2 ms) bounds that; I kept the OR-EXISTS form for simplicity (one query, fits
+    the conditions-array seam) since the typical case is fast — flagged as a follow-up.
+- **Regression:** the `findResources` changes keep its three callers green (regression + access
+  tests pin them).
 - **How a reviewer can rerun:**
   ```bash
   npm run db:up && npm run db:reset   # applies 0001–0003, seeds 30 rows + 5 shares
@@ -111,6 +125,9 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
   curl                  'localhost:3000/resources'            # → 401 (no actor)
   curl -H 'x-user-id: 2' 'localhost:3000/users/1/resources'   # IDOR closed → only the shared row
   curl -i -H 'x-user-id: 1' 'localhost:3000/resources?limit=10' # 10 rows + Link: …rel="next"
+
+  # Performance: EXPLAIN at ~200k rows (builds + rolls back load data; seed untouched)
+  psql "$DATABASE_URL" -f scripts/explain-analysis.sql   # see explain-output.txt for a saved run
   ```
 
 ## Trade-offs
