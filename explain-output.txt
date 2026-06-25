@@ -1,5 +1,3 @@
-Pager usage is off.
-Timing is on.
 
 ######## INDEX INVENTORY (migrations 0001-0003) ########
                         Table "public.resources"
@@ -16,8 +14,6 @@ Indexes:
     "resources_pkey" PRIMARY KEY, btree (id)
     "idx_resources_created_at_id" btree (created_at DESC, id DESC)
     "idx_resources_owner_id" btree (owner_id)
-    "idx_resources_status" btree (status)
-    "idx_resources_type" btree (type)
 Foreign-key constraints:
     "resources_owner_id_fkey" FOREIGN KEY (owner_id) REFERENCES users(id)
 Referenced by:
@@ -35,223 +31,211 @@ Foreign-key constraints:
     "resource_shares_resource_id_fkey" FOREIGN KEY (resource_id) REFERENCES resources(id)
     "resource_shares_user_id_fkey" FOREIGN KEY (user_id) REFERENCES users(id)
 
-BEGIN
-Time: 0.016 ms
+Time: 0.015 ms
 
 ######## GENERATING LOAD DATA (rolled back at the end) ########
-INSERT 0 10001
-Time: 13.039 ms
-INSERT 0 200000
-Time: 1795.279 ms (00:01.795)
-INSERT 0 500
-Time: 4.499 ms
-INSERT 0 49999
-Time: 562.465 ms
-INSERT 0 300
-Time: 4.446 ms
+Time: 13.767 ms
+Time: 1475.457 ms (00:01.475)
+Time: 3.398 ms
+Time: 517.827 ms
+Time: 3.943 ms
 
 ######## ANALYZE (refresh planner statistics) ########
-ANALYZE
-Time: 24.128 ms
-ANALYZE
-Time: 98.430 ms
-ANALYZE
-Time: 12.919 ms
+Time: 22.389 ms
+Time: 88.807 ms
+Time: 12.557 ms
 
 ======== QUERY A · Task 1 filtered list (type=doc AND status=published) ========
                                                                       QUERY PLAN                                                                       
 -------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.42..16.17 rows=20 width=56) (actual time=0.014..0.174 rows=20 loops=1)
-   Buffers: shared hit=194
-   ->  Index Scan using idx_resources_created_at_id on resources  (cost=0.42..17546.99 rows=22283 width=56) (actual time=0.013..0.172 rows=20 loops=1)
+ Limit  (cost=0.42..16.12 rows=20 width=56) (actual time=0.020..0.119 rows=20 loops=1)
+   Buffers: shared hit=158
+   ->  Index Scan using idx_resources_created_at_id on resources  (cost=0.42..17455.02 rows=22231 width=56) (actual time=0.019..0.117 rows=20 loops=1)
          Filter: ((type = 'doc'::text) AND (status = 'published'::text))
-         Rows Removed by Filter: 192
-         Buffers: shared hit=194
+         Rows Removed by Filter: 159
+         Buffers: shared hit=158
  Planning:
-   Buffers: shared hit=77
- Planning Time: 0.176 ms
- Execution Time: 0.184 ms
+   Buffers: shared hit=63
+ Planning Time: 0.110 ms
+ Execution Time: 0.128 ms
 (10 rows)
 
-Time: 0.596 ms
+Time: 0.475 ms
 
 ======== QUERY B1 · member scope, OR-EXISTS form (as implemented) ========
                                                                         QUERY PLAN                                                                        
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.42..335.23 rows=20 width=56) (actual time=0.004..1.898 rows=20 loops=1)
-   Buffers: shared hit=3525
-   ->  Index Scan using idx_resources_created_at_id on resources  (cost=0.42..1683449.96 rows=100562 width=56) (actual time=0.004..1.896 rows=20 loops=1)
+ Limit  (cost=0.42..335.19 rows=20 width=56) (actual time=0.004..1.842 rows=20 loops=1)
+   Buffers: shared hit=3923
+   ->  Index Scan using idx_resources_created_at_id on resources  (cost=0.42..1683357.99 rows=100569 width=56) (actual time=0.004..1.840 rows=20 loops=1)
          Filter: ((owner_id = 1000) OR (hashed SubPlan 2))
-         Rows Removed by Filter: 3915
-         Buffers: shared hit=3525
+         Rows Removed by Filter: 4385
+         Buffers: shared hit=3923
          SubPlan 2
-           ->  Bitmap Heap Scan on resource_shares rs  (cost=10.65..299.31 rows=304 width=8) (actual time=0.024..0.049 rows=304 loops=1)
+           ->  Bitmap Heap Scan on resource_shares rs  (cost=10.76..300.52 rows=319 width=8) (actual time=0.026..0.045 rows=302 loops=1)
                  Recheck Cond: (user_id = 1000)
-                 Heap Blocks: exact=6
+                 Heap Blocks: exact=4
                  Buffers: shared hit=12
-                 ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.57 rows=304 width=0) (actual time=0.020..0.021 rows=304 loops=1)
+                 ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.68 rows=319 width=0) (actual time=0.022..0.022 rows=302 loops=1)
                        Index Cond: (user_id = 1000)
-                       Buffers: shared hit=6
+                       Buffers: shared hit=8
  Planning:
    Buffers: shared hit=30
- Planning Time: 0.095 ms
- Execution Time: 1.922 ms
+ Planning Time: 0.099 ms
+ Execution Time: 1.854 ms
 (18 rows)
 
-Time: 2.168 ms
+Time: 2.064 ms
 
 ======== QUERY B2 · member scope, UNION rewrite (each branch index-friendly) ========
                                                                               QUERY PLAN                                                                               
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=3925.55..3925.60 rows=20 width=128) (actual time=1.147..1.150 rows=20 loops=1)
-   Buffers: shared hit=1247
-   ->  Sort  (cost=3925.55..3927.79 rows=899 width=128) (actual time=1.147..1.148 rows=20 loops=1)
+ Limit  (cost=4042.92..4042.97 rows=20 width=128) (actual time=0.970..0.973 rows=20 loops=1)
+   Buffers: shared hit=1243
+   ->  Sort  (cost=4042.92..4045.24 rows=927 width=128) (actual time=0.970..0.971 rows=20 loops=1)
          Sort Key: resources.created_at DESC, resources.id DESC
          Sort Method: top-N heapsort  Memory: 29kB
-         Buffers: shared hit=1247
-         ->  HashAggregate  (cost=3892.63..3901.62 rows=899 width=128) (actual time=0.954..1.038 rows=817 loops=1)
+         Buffers: shared hit=1243
+         ->  HashAggregate  (cost=4008.98..4018.25 rows=927 width=128) (actual time=0.780..0.868 rows=819 loops=1)
                Group Key: resources.id, resources.owner_id, resources.type, resources.status, resources.title, resources.created_at, resources.updated_at
-               Batches: 1  Memory Usage: 169kB
-               Buffers: shared hit=1247
-               ->  Append  (cost=8.91..3876.90 rows=899 width=128) (actual time=0.013..0.744 rows=817 loops=1)
-                     Buffers: shared hit=1247
-                     ->  Bitmap Heap Scan on resources  (cost=8.91..1344.10 rows=595 width=56) (actual time=0.013..0.053 rows=513 loops=1)
+               Batches: 1  Memory Usage: 193kB
+               Buffers: shared hit=1243
+               ->  Append  (cost=9.01..3992.76 rows=927 width=128) (actual time=0.012..0.598 rows=819 loops=1)
+                     Buffers: shared hit=1243
+                     ->  Bitmap Heap Scan on resources  (cost=9.01..1364.04 rows=608 width=56) (actual time=0.011..0.047 rows=517 loops=1)
                            Recheck Cond: (owner_id = 1000)
-                           Heap Blocks: exact=20
-                           Buffers: shared hit=22
-                           ->  Bitmap Index Scan on idx_resources_owner_id  (cost=0.00..8.76 rows=595 width=0) (actual time=0.010..0.010 rows=513 loops=1)
+                           Heap Blocks: exact=24
+                           Buffers: shared hit=26
+                           ->  Bitmap Index Scan on idx_resources_owner_id  (cost=0.00..8.86 rows=608 width=0) (actual time=0.009..0.009 rows=517 loops=1)
                                  Index Cond: (owner_id = 1000)
                                  Buffers: shared hit=2
-                     ->  Nested Loop  (cost=11.07..2528.31 rows=304 width=56) (actual time=0.016..0.648 rows=304 loops=1)
-                           Buffers: shared hit=1225
-                           ->  Bitmap Heap Scan on resource_shares rs  (cost=10.65..299.31 rows=304 width=8) (actual time=0.011..0.031 rows=304 loops=1)
+                     ->  Nested Loop  (cost=11.18..2624.08 rows=319 width=56) (actual time=0.011..0.512 rows=302 loops=1)
+                           Buffers: shared hit=1217
+                           ->  Bitmap Heap Scan on resource_shares rs  (cost=10.76..300.52 rows=319 width=8) (actual time=0.008..0.024 rows=302 loops=1)
                                  Recheck Cond: (user_id = 1000)
-                                 Heap Blocks: exact=6
+                                 Heap Blocks: exact=4
                                  Buffers: shared hit=9
-                                 ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.57 rows=304 width=0) (actual time=0.009..0.009 rows=304 loops=1)
+                                 ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.68 rows=319 width=0) (actual time=0.007..0.007 rows=302 loops=1)
                                        Index Cond: (user_id = 1000)
-                                       Buffers: shared hit=3
-                           ->  Index Scan using resources_pkey on resources r  (cost=0.42..7.33 rows=1 width=56) (actual time=0.002..0.002 rows=1 loops=304)
+                                       Buffers: shared hit=5
+                           ->  Index Scan using resources_pkey on resources r  (cost=0.42..7.28 rows=1 width=56) (actual time=0.001..0.001 rows=1 loops=302)
                                  Index Cond: (id = rs.resource_id)
-                                 Buffers: shared hit=1216
+                                 Buffers: shared hit=1208
  Planning:
    Buffers: shared hit=30
- Planning Time: 0.187 ms
- Execution Time: 1.178 ms
+ Planning Time: 0.143 ms
+ Execution Time: 1.002 ms
 (35 rows)
 
-Time: 1.535 ms
+Time: 1.269 ms
 
 ======== QUERY B3 · OR-EXISTS form with enable_seqscan = off (usability probe) ========
-SET
-Time: 0.048 ms
+Time: 0.069 ms
                                                                         QUERY PLAN                                                                        
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.42..335.23 rows=20 width=56) (actual time=0.008..1.890 rows=20 loops=1)
-   Buffers: shared hit=3522
-   ->  Index Scan using idx_resources_created_at_id on resources  (cost=0.42..1683449.96 rows=100562 width=56) (actual time=0.007..1.887 rows=20 loops=1)
+ Limit  (cost=0.42..335.19 rows=20 width=56) (actual time=0.004..1.182 rows=20 loops=1)
+   Buffers: shared hit=3920
+   ->  Index Scan using idx_resources_created_at_id on resources  (cost=0.42..1683357.99 rows=100569 width=56) (actual time=0.004..1.181 rows=20 loops=1)
          Filter: ((owner_id = 1000) OR (hashed SubPlan 2))
-         Rows Removed by Filter: 3915
-         Buffers: shared hit=3522
+         Rows Removed by Filter: 4385
+         Buffers: shared hit=3920
          SubPlan 2
-           ->  Bitmap Heap Scan on resource_shares rs  (cost=10.65..299.31 rows=304 width=8) (actual time=0.011..0.033 rows=304 loops=1)
+           ->  Bitmap Heap Scan on resource_shares rs  (cost=10.76..300.52 rows=319 width=8) (actual time=0.009..0.029 rows=302 loops=1)
                  Recheck Cond: (user_id = 1000)
-                 Heap Blocks: exact=6
+                 Heap Blocks: exact=4
                  Buffers: shared hit=9
-                 ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.57 rows=304 width=0) (actual time=0.009..0.009 rows=304 loops=1)
+                 ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.68 rows=319 width=0) (actual time=0.008..0.008 rows=302 loops=1)
                        Index Cond: (user_id = 1000)
-                       Buffers: shared hit=3
- Planning Time: 0.072 ms
- Execution Time: 1.905 ms
+                       Buffers: shared hit=5
+ Planning Time: 0.044 ms
+ Execution Time: 1.191 ms
 (16 rows)
 
-Time: 2.087 ms
-RESET
-Time: 0.032 ms
+Time: 1.307 ms
+Time: 0.030 ms
 
 ======== SHARE LOOKUP · correlated EXISTS (expect resource_shares PK) ========
                                                                      QUERY PLAN                                                                      
 -----------------------------------------------------------------------------------------------------------------------------------------------------
- Index Only Scan using idx_resource_shares_user_id on resource_shares rs  (cost=0.29..8.31 rows=1 width=4) (actual time=0.006..0.006 rows=0 loops=1)
+ Index Only Scan using idx_resource_shares_user_id on resource_shares rs  (cost=0.29..8.31 rows=1 width=4) (actual time=0.003..0.003 rows=0 loops=1)
    Index Cond: ((user_id = 1000) AND (resource_id = 150000))
    Heap Fetches: 0
    Buffers: shared hit=2
- Planning Time: 0.042 ms
- Execution Time: 0.013 ms
+ Planning Time: 0.022 ms
+ Execution Time: 0.008 ms
 (6 rows)
 
-Time: 0.111 ms
+Time: 0.095 ms
 
 ======== SHARE LOOKUP · actor-centric by user_id (expect 0003 index) ========
                                                                QUERY PLAN                                                                
 -----------------------------------------------------------------------------------------------------------------------------------------
- Bitmap Heap Scan on resource_shares rs  (cost=10.65..299.31 rows=304 width=8) (actual time=0.012..0.034 rows=304 loops=1)
+ Bitmap Heap Scan on resource_shares rs  (cost=10.76..300.52 rows=319 width=8) (actual time=0.010..0.030 rows=302 loops=1)
    Recheck Cond: (user_id = 1000)
-   Heap Blocks: exact=6
+   Heap Blocks: exact=4
    Buffers: shared hit=9
-   ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.57 rows=304 width=0) (actual time=0.009..0.009 rows=304 loops=1)
+   ->  Bitmap Index Scan on idx_resource_shares_user_id  (cost=0.00..10.68 rows=319 width=0) (actual time=0.008..0.008 rows=302 loops=1)
          Index Cond: (user_id = 1000)
-         Buffers: shared hit=3
- Planning Time: 0.015 ms
- Execution Time: 0.048 ms
+         Buffers: shared hit=5
+ Planning Time: 0.011 ms
+ Execution Time: 0.043 ms
 (9 rows)
 
-Time: 0.115 ms
+Time: 0.094 ms
 
 ======== QUERY C1 · /users/2000 as member 1000 (intersection) ========
                                                                                 QUERY PLAN                                                                                
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=245.39..245.41 rows=10 width=56) (actual time=0.042..0.042 rows=0 loops=1)
-   Buffers: shared hit=68
-   ->  Sort  (cost=245.39..245.41 rows=10 width=56) (actual time=0.041..0.041 rows=0 loops=1)
+ Limit  (cost=245.39..245.41 rows=10 width=56) (actual time=0.033..0.034 rows=0 loops=1)
+   Buffers: shared hit=71
+   ->  Sort  (cost=245.39..245.41 rows=10 width=56) (actual time=0.033..0.033 rows=0 loops=1)
          Sort Key: resources.created_at DESC, resources.id DESC
          Sort Method: quicksort  Memory: 25kB
-         Buffers: shared hit=68
-         ->  Bitmap Heap Scan on resources  (cost=4.45..245.22 rows=10 width=56) (actual time=0.038..0.038 rows=0 loops=1)
+         Buffers: shared hit=71
+         ->  Bitmap Heap Scan on resources  (cost=4.45..245.22 rows=10 width=56) (actual time=0.032..0.032 rows=0 loops=1)
                Recheck Cond: (owner_id = 2000)
                Filter: ((owner_id = 1000) OR (SubPlan 1))
-               Rows Removed by Filter: 22
-               Heap Blocks: exact=22
-               Buffers: shared hit=68
-               ->  Bitmap Index Scan on idx_resources_owner_id  (cost=0.00..4.45 rows=20 width=0) (actual time=0.004..0.004 rows=22 loops=1)
+               Rows Removed by Filter: 23
+               Heap Blocks: exact=23
+               Buffers: shared hit=71
+               ->  Bitmap Index Scan on idx_resources_owner_id  (cost=0.00..4.45 rows=20 width=0) (actual time=0.003..0.003 rows=23 loops=1)
                      Index Cond: (owner_id = 2000)
                      Buffers: shared hit=2
                SubPlan 1
-                 ->  Index Only Scan using idx_resource_shares_user_id on resource_shares rs  (cost=0.29..8.31 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=22)
+                 ->  Index Only Scan using idx_resource_shares_user_id on resource_shares rs  (cost=0.29..8.31 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=23)
                        Index Cond: ((user_id = 1000) AND (resource_id = resources.id))
                        Heap Fetches: 0
-                       Buffers: shared hit=44
+                       Buffers: shared hit=46
  Planning:
    Buffers: shared hit=6
- Planning Time: 0.084 ms
- Execution Time: 0.051 ms
+ Planning Time: 0.068 ms
+ Execution Time: 0.041 ms
 (24 rows)
 
-Time: 0.239 ms
+Time: 0.167 ms
 
 ======== QUERY C2 · /users/2000 as admin (scope bypassed) ========
                                                                  QUERY PLAN                                                                  
 ---------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=79.40..79.45 rows=20 width=56) (actual time=0.018..0.027 rows=20 loops=1)
-   Buffers: shared hit=24
-   ->  Sort  (cost=79.40..79.45 rows=20 width=56) (actual time=0.018..0.019 rows=20 loops=1)
+ Limit  (cost=79.40..79.45 rows=20 width=56) (actual time=0.014..0.016 rows=20 loops=1)
+   Buffers: shared hit=25
+   ->  Sort  (cost=79.40..79.45 rows=20 width=56) (actual time=0.014..0.015 rows=20 loops=1)
          Sort Key: created_at DESC, id DESC
-         Sort Method: quicksort  Memory: 27kB
-         Buffers: shared hit=24
-         ->  Bitmap Heap Scan on resources  (cost=4.45..78.97 rows=20 width=56) (actual time=0.005..0.013 rows=22 loops=1)
+         Sort Method: quicksort  Memory: 28kB
+         Buffers: shared hit=25
+         ->  Bitmap Heap Scan on resources  (cost=4.45..78.97 rows=20 width=56) (actual time=0.004..0.010 rows=23 loops=1)
                Recheck Cond: (owner_id = 2000)
-               Heap Blocks: exact=22
-               Buffers: shared hit=24
-               ->  Bitmap Index Scan on idx_resources_owner_id  (cost=0.00..4.45 rows=20 width=0) (actual time=0.003..0.003 rows=22 loops=1)
+               Heap Blocks: exact=23
+               Buffers: shared hit=25
+               ->  Bitmap Index Scan on idx_resources_owner_id  (cost=0.00..4.45 rows=20 width=0) (actual time=0.002..0.002 rows=23 loops=1)
                      Index Cond: (owner_id = 2000)
                      Buffers: shared hit=2
- Planning Time: 0.046 ms
- Execution Time: 0.035 ms
+ Planning Time: 0.018 ms
+ Execution Time: 0.021 ms
 (15 rows)
 
-Time: 0.162 ms
-ROLLBACK
-Time: 0.147 ms
+Time: 0.077 ms
+Time: 0.121 ms
 
 ######## ROLLED BACK — seed (30 rows / 5 shares) is untouched ########
  resources_now | shares_now 
@@ -259,4 +243,4 @@ Time: 0.147 ms
             30 |          5
 (1 row)
 
-Time: 5.739 ms
+Time: 4.762 ms
