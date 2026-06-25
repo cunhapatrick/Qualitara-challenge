@@ -12,9 +12,11 @@ export const openapiSpec: Record<string, unknown> = {
     title: 'Resources API',
     version: '1.0.0',
     description:
-      'List "resources" over Postgres. Phase 1 brings GET /resources to ' +
-      'production quality: filtering by type/status, offset pagination, and ' +
-      'validated input with JSON 400s.',
+      'List "resources" over Postgres. GET /resources supports filtering by ' +
+      'type/status, offset pagination, and validated input with JSON 400s. All ' +
+      'list endpoints are access-controlled via the x-user-id header: a member ' +
+      'sees only resources they own or that are shared with them; an admin sees ' +
+      'everything. Requests without a resolvable user get a 401.',
   },
   servers: [{ url: 'http://localhost:3000', description: 'Local dev' }],
   tags: [{ name: 'resources', description: 'Resource listing endpoints' }],
@@ -78,13 +80,14 @@ export const openapiSpec: Record<string, unknown> = {
             },
           },
           '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
         },
       },
     },
     '/resources/recent': {
       get: {
         tags: ['resources'],
-        summary: 'The 10 most recently created resources',
+        summary: 'The 10 most recently created resources visible to the caller',
         parameters: [{ $ref: '#/components/parameters/XUserId' }],
         responses: {
           '200': {
@@ -95,13 +98,18 @@ export const openapiSpec: Record<string, unknown> = {
               },
             },
           },
+          '401': { $ref: '#/components/responses/Unauthorized' },
         },
       },
     },
     '/users/{userId}/resources': {
       get: {
         tags: ['resources'],
-        summary: 'Resources owned by a user',
+        summary: "A user's resources, scoped to what the caller may see",
+        description:
+          'The :userId is a filter, not an authorization grant: the caller sees ' +
+          'only the slice of that owner’s resources they are allowed to see ' +
+          '(their own or shared-with-them; admins see all).',
         parameters: [
           { $ref: '#/components/parameters/XUserId' },
           {
@@ -115,7 +123,7 @@ export const openapiSpec: Record<string, unknown> = {
         ],
         responses: {
           '200': {
-            description: "The user's resources, newest first.",
+            description: "The visible slice of the user's resources, newest first.",
             content: {
               'application/json': {
                 schema: { type: 'array', items: { $ref: '#/components/schemas/Resource' } },
@@ -123,6 +131,7 @@ export const openapiSpec: Record<string, unknown> = {
             },
           },
           '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
         },
       },
     },
@@ -132,11 +141,12 @@ export const openapiSpec: Record<string, unknown> = {
       XUserId: {
         name: 'x-user-id',
         in: 'header',
-        required: false,
+        required: true,
         schema: { type: 'integer' },
         description:
-          'Auth stub: populates req.userId. Currently ignored by the data layer ' +
-          '(it is wired into access control in Phase 2).',
+          'Auth stub: identifies the calling user. The role is looked up to scope ' +
+          'results (member: own + shared; admin: all). Missing/unknown -> 401. ' +
+          'Seed users: 1 = admin (sees all), 2/3/4 = members.',
         example: 2,
       },
     },
@@ -152,6 +162,15 @@ export const openapiSpec: Record<string, unknown> = {
                 details: [{ field: 'limit', issue: 'must be an integer between 1 and 100' }],
               },
             },
+          },
+        },
+      },
+      Unauthorized: {
+        description: 'Missing or unknown x-user-id (no resolvable actor).',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/Error' },
+            example: { error: { message: 'Authentication required' } },
           },
         },
       },

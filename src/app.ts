@@ -1,6 +1,6 @@
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
-import { authStub } from './middleware/auth';
+import { attachActor, authStub, requireActor } from './middleware/auth';
 import { errorHandler } from './middleware/errorHandler';
 import { findResources } from './data/resources';
 import { openapiSpec } from './openapi';
@@ -9,10 +9,9 @@ import { parseListResourcesQuery, parseUserId } from './validation';
 export function createApp() {
   const app = express();
   app.use(express.json());
-  app.use(authStub);
 
-  // API docs: interactive Swagger UI at /docs, raw spec at /openapi.json
-  // (importable into Postman/Insomnia/Thunder/VS Code REST Client).
+  // Public API docs (no auth): interactive Swagger UI at /docs, raw spec at
+  // /openapi.json (importable into Postman/Insomnia/Thunder/VS Code REST Client).
   app.get('/openapi.json', (_req, res) => {
     res.json(openapiSpec);
   });
@@ -20,16 +19,21 @@ export function createApp() {
     customSiteTitle: 'Resources API — Docs',
   }));
 
+  // Authentication stub (reads x-user-id) + actor resolution (looks up the role).
+  app.use(authStub);
+  app.use(attachActor);
+
   // GET /resources
   // Caller #1 of the shared findResources path.
-  // Filterable (type, status), paginated (limit/offset), and input-validated.
+  // Access-controlled, filterable (type, status), paginated (limit/offset), validated.
   app.get('/resources', async (req, res, next) => {
     try {
+      const actor = requireActor(req);
       const { type, status, limit, offset } = parseListResourcesQuery(req.query);
 
       // Fetch one extra row to learn whether a further page exists, avoiding a
       // second COUNT(*). The extra row is sliced off before responding.
-      const rows = await findResources({ type, status, limit: limit + 1, offset });
+      const rows = await findResources(actor, { type, status, limit: limit + 1, offset });
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
 
@@ -45,11 +49,11 @@ export function createApp() {
   });
 
   // GET /resources/recent
-  // Caller #2 of the shared findResources path. Relies on the fixed default
-  // ordering (created_at DESC, id DESC) for the 10 most recent.
-  app.get('/resources/recent', async (_req, res, next) => {
+  // Caller #2. The 10 most recent resources visible to the caller.
+  app.get('/resources/recent', async (req, res, next) => {
     try {
-      const resources = await findResources({ limit: 10 });
+      const actor = requireActor(req);
+      const resources = await findResources(actor, { limit: 10 });
       res.json(resources);
     } catch (err) {
       next(err);
@@ -57,13 +61,14 @@ export function createApp() {
   });
 
   // GET /users/:userId/resources
-  // Caller #3 of the shared findResources path.
-  // Phase 1 validates the path param; Phase 2 makes the caller's own scope the
-  // source of truth (fixing the IDOR).
+  // Caller #3. The :userId is a filter, not an authorization grant: a caller
+  // sees only the slice of that owner's resources they're allowed to see
+  // (their own or shared-with-them; admins see all). This closes the IDOR.
   app.get('/users/:userId/resources', async (req, res, next) => {
     try {
+      const actor = requireActor(req);
       const ownerId = parseUserId(req.params.userId);
-      const resources = await findResources({ ownerId });
+      const resources = await findResources(actor, { ownerId });
       res.json(resources);
     } catch (err) {
       next(err);

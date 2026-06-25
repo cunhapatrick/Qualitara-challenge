@@ -1,5 +1,13 @@
 import { pool } from '../db';
 
+// The principal a query runs as. Required by findResources so the shared path is
+// access-controlled by default — there is no way to call it without saying who
+// is asking.
+export interface Actor {
+  id: number;
+  role: 'member' | 'admin';
+}
+
 export interface FindResourcesOpts {
   ownerId?: number;
   type?: string;
@@ -8,8 +16,6 @@ export interface FindResourcesOpts {
   offset?: number;
   // NOTE: there is intentionally no free-form `orderBy`. Ordering is fixed
   // (created_at DESC, id DESC) so request input is never interpolated into SQL.
-  // Phase 2 will add an `actor?: { id; role }` here, additively — the conditions
-  // array below is the seam its owner-or-shared predicate plugs into.
 }
 
 export interface ResourceRow {
@@ -24,14 +30,27 @@ export interface ResourceRow {
 
 // SHARED PATH — used by multiple endpoints. Changing this affects all callers.
 //
-// Every value reaches SQL through a bound parameter ($1, $2, …); nothing is
-// string-interpolated. There is still NO access control here — wiring req.userId
-// into an owner-or-shared scope is Phase 2 (see CHALLENGE.md, task 2).
+// Access control: a non-admin sees only resources they own or that are shared
+// with them; an admin sees everything. The scope is applied here, in the shared
+// path, so every caller is covered (no endpoint can forget it). Every value
+// reaches SQL through a bound parameter ($1, $2, …); nothing is interpolated.
 export async function findResources(
+  actor: Actor,
   opts: FindResourcesOpts = {},
 ): Promise<ResourceRow[]> {
   const params: unknown[] = [];
   const conditions: string[] = [];
+
+  // Non-admins are scoped to owned-or-shared; admins bypass the scope.
+  if (actor.role !== 'admin') {
+    params.push(actor.id);
+    const actorParam = params.length;
+    conditions.push(
+      `(owner_id = $${actorParam} OR EXISTS (` +
+        `SELECT 1 FROM resource_shares s ` +
+        `WHERE s.resource_id = resources.id AND s.user_id = $${actorParam}))`,
+    );
+  }
 
   if (opts.ownerId !== undefined) {
     params.push(opts.ownerId);

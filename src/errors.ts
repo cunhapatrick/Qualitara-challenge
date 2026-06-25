@@ -25,3 +25,9 @@ export class ValidationError extends HttpError {
     super(400, message, details);
   }
 }
+
+export class UnauthorizedError extends HttpError {
+  constructor(message = 'Authentication required') {
+    super(401, message);
+  }
+}
