@@ -83,9 +83,9 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
   - **Pagination:** exact id sequences for first/middle/last page, `Link` header present on
     non-final pages and **absent on the last page**, a full-coverage sweep (3 pages → 30 unique
     ids, no gaps/overlap), and the unpaginated default (30 rows, newest first, no `Link`).
-  - **Validation:** 11 bad-input cases (`limit` `0`/`-5`/`abc`/`1.5`/`101`, `offset` `-1`/`abc`,
-    empty `type`/`status`, `userId` `abc`/`0`) → JSON `400`; plus an assertion on the
-    `error.details` shape.
+  - **Validation:** 12 bad-input cases (`limit` `0`/`-5`/`abc`/`1.5`/`101`, `offset` `-1`/`abc`,
+    empty `type`/`status`, a repeated `type`, `userId` `abc`/`0`) → JSON `400`; plus an assertion on
+    the `error.details` shape.
   - **Filter independence:** the seed correlates `type`↔`status` 100% (`doc`=`draft`, …), so
     independence can't be proven from it alone. The test inserts **one** decorrelating row
     (`doc`/`published`) **in the test file, not the shared seed** — adding it to the seed would
@@ -102,7 +102,7 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
   resources / ~50k shares in a rolled-back transaction**, `ANALYZE`s, and runs
   `EXPLAIN (ANALYZE, BUFFERS)` on the shapes the app issues. Findings:
   - **No full table scans on any app query; all sub-2 ms.**
-  - **Task 1 filtered list** → `idx_resources_created_at_id` + filter, early LIMIT termination (~0.2 ms).
+  - **Task 1 filtered list** → `idx_resources_created_at_id` + filter, early LIMIT termination (~0.13 ms).
   - **Member-scoped list (the shipped `owner_id = $1 OR EXISTS(...)`)** → the planner **hashes the
     EXISTS into a single `idx_resource_shares_user_id` lookup** and streams `resources` newest-first
     via the sort index, stopping at the LIMIT (~1.9 ms). So **0003 is used by the shipped query** —
@@ -112,23 +112,23 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
   - **Index pruning, measured.** The EXPLAIN load test (~200k rows) showed the standalone
     `type`/`status` btrees are never chosen: every filtered query carries `ORDER BY created_at
     DESC … LIMIT`, so the planner scans `idx_resources_created_at_id` in order and applies
-    `type`/`status` as an inline `Filter`, terminating early at the LIMIT (~0.18 ms; `Rows Removed
-    by Filter` ≈ 192). Both columns are also low-cardinality (3 distinct values), which btree
+    `type`/`status` as an inline `Filter`, terminating early at the LIMIT (~0.13 ms; `Rows Removed
+    by Filter` ≈ 159). Both columns are also low-cardinality (3 distinct values), which btree
     rarely indexes usefully. I dropped both. **I deliberately did not replace them with a
-    `(type, status, created_at DESC, id DESC)` composite:** at ~0.18 ms via the sort index alone, a
+    `(type, status, created_at DESC, id DESC)` composite:** at ~0.13 ms via the sort index alone, a
     composite would be over-indexing for the current access pattern (it only pays off at higher
     selectivity + volume). After dropping, I re-ran the harness and confirmed Query A's plan is
     unchanged — the removal cost nothing.
   - **Caveat (OR-EXISTS worst case):** the streaming scope form has a latent worst case — a user
     with very few/no visible rows near the recent end makes the sort-index scan walk far. A measured
-    **UNION rewrite** (in the harness, ~1.2 ms) bounds that; I kept the OR-EXISTS form for simplicity
+    **UNION rewrite** (in the harness, ~1.0 ms) bounds that; I kept the OR-EXISTS form for simplicity
     (one query, fits the conditions-array seam) since the typical case is fast — flagged as a follow-up.
 - **Regression:** the `findResources` changes keep its three callers green (regression + access
   tests pin them).
 - **How a reviewer can rerun:**
   ```bash
   npm run db:up && npm run db:reset   # applies 0001–0003, seeds 30 rows + 5 shares
-  npm test                            # 50 passing
+  npm test                            # 53 passing
   npm run dev                         # then, e.g.:
   curl -H 'x-user-id: 1' 'localhost:3000/resources'           # admin → 30
   curl -H 'x-user-id: 2' 'localhost:3000/resources'           # Bob → 9 (owned + shared)

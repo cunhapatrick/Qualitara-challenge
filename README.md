@@ -101,7 +101,7 @@ curl http://localhost:3000/resources                      # 401 (no actor)
 **Indexing.** One composite, `(created_at DESC, id DESC)`, backs the deterministic ordering and
 pagination for every list query. I removed the initial single-column `type`/`status` btrees after
 the EXPLAIN load test showed the planner never picks them under a `LIMIT` (the sort-index scan +
-inline filter wins, ~0.18 ms at 200k). I did not add a `(type, status, created_at …)` composite:
+inline filter wins, ~0.13 ms at 200k). I did not add a `(type, status, created_at …)` composite:
 the filtered query is already sub-millisecond, so it would be over-indexing for the current access
 pattern. The access-control share lookup is served by `resource_shares(user_id, resource_id)`
 (migration 0003).
