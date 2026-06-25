@@ -56,13 +56,14 @@ Plus interactive **Swagger docs** for manual testing and a coverage setup.
 
 ## Testing
 
-- **Automated tests: 50 passing**, with **~99.5% statement / 100% function coverage**
+- **Automated tests: 53 passing**, with **~99.5% statement / 100% function coverage**
   (`npm run test:coverage`; `resources.ts`, `users.ts`, `validation.ts`, `errorHandler.ts` all at
   100%). Files: `test/resources.list.test.ts` (filtering/pagination/validation/independence/
   regression, run as admin), `test/resources.access.test.ts` (**access control**),
-  `test/errorHandler.test.ts` (unit test of the 500 fallback + `headersSent`),
-  `test/openapi.test.ts` (docs smoke), and the seed `test/resources.test.ts` (now sends an admin
-  header — see below).
+  `test/resources-composition.test.ts` (**Task 1 × Task 2 composition** — pagination & filtering
+  *under* the member scope, plus the own+shared dedup), `test/errorHandler.test.ts` (unit test of
+  the 500 fallback + `headersSent`), `test/openapi.test.ts` (docs smoke), and the seed
+  `test/resources.test.ts` (now sends an admin header — see below).
 - **Access control (Task 2) — golden numbers from the seed** (owners own 8/8/7/7; shares
   r1→u2, r2→u3, r5→u4, r10→u2, r14→u3):
   - **Member scoping:** Bob (u2) sees **9** (8 owned + r1 shared), Carol (u3) **9**, Dave (u4)

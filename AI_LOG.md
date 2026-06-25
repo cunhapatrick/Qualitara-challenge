@@ -49,9 +49,11 @@ OpenAPI/Swagger docs; and finally Task 2 (access control on the shared path).
   deterministic seed, and — because the seed correlates `type`↔`status` 100% — proved the two
   filters are **independent** by inserting one decorrelating row in the test and asserting
   `?type=doc&status=published` returns exactly that row (impossible under the pure seed).
-- **Tests:** ran the full suite against a real Postgres — **50 passing**. Pagination tests assert
+- **Tests:** ran the full suite against a real Postgres — **53 passing**. Pagination tests assert
   exact id sequences and the presence/absence of the `Link` header; a sweep confirms full
-  coverage with no overlap; regression tests pin all three callers of the shared path.
+  coverage with no overlap; regression tests pin all three callers of the shared path. A
+  composition suite (pagination & filtering *under* the member scope, plus the own+shared dedup)
+  was added — I corrected its wiring (factory import, string ids, seed setup) and verified it green.
 - **Access-control verification:** I worked the scoped counts out by hand from the seed (members
   see owned ∪ shared: u2→9, u3→9, u4→8; admin→30) and asserted those exact numbers, plus the
   IDOR fix (Bob→`/users/1` returns only the shared row; Carol→`/users/1` returns `[]`) and that
